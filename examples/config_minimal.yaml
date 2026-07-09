@@ -1,0 +1,29 @@
+data:
+  file: examples/minimal_data.h5
+model:
+  factors:
+    - type: powerlaw
+      column: m1
+      alpha: alpha
+      minimum: mmin
+      maximum: mmax
+    - type: powerlaw
+      column: q
+      alpha: beta
+      minimum: qmin
+      maximum: qmax
+    - type: redshift_powerlaw
+      column: z
+      kappa: kappa
+      zmax: zmax
+likelihood:
+  rate_mode: marginalized
+params:
+  alpha: 2.0
+  mmin: 5.0
+  mmax: 80.0
+  beta: 0.0
+  qmin: 0.1
+  qmax: 1.0
+  kappa: 2.0
+  zmax: 1.0
