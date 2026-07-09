@@ -90,7 +90,9 @@ class DiagnosticsReport:
     warnings: list[str]
 
     def worst_events(self, n=5):
-        return sorted(self.events, key=lambda e: (e.ess_fraction, e.ess))[:n]
+        return sorted(self.events, key=lambda e: (e.ess_fraction, -e.max_weight_fraction, e.name))[
+            :n
+        ]
 
     def to_dict(self):
         return asdict(self)
@@ -99,10 +101,14 @@ class DiagnosticsReport:
         lines = ["Diagnostics:"]
         for e in self.events:
             warn = f" warnings={'; '.join(e.warnings)}" if e.warnings else ""
-            lines.append(f"  Event {e.name}: ESS={e.ess:.1f}/{e.n_samples} max_w={e.max_weight_fraction:.3g} logL_i={e.log_term:.6g}{warn}")
+            lines.append(
+                f"  Event {e.name}: ESS={e.ess:.1f}/{e.n_samples} max_w={e.max_weight_fraction:.3g} logL_i={e.log_term:.6g}{warn}"
+            )
         s = self.selection
         warn = f" warnings={'; '.join(s.warnings)}" if s.warnings else ""
-        lines.append(f"  Selection: beta={s.beta:.6g} ESS={s.ess:.1f}/{s.n_detected} relerr={s.relative_mc_error:.3g} max_w={s.max_weight_fraction:.3g}{warn}")
+        lines.append(
+            f"  Selection: beta={s.beta:.6g} ESS={s.ess:.1f}/{s.n_detected} relerr={s.relative_mc_error:.3g} max_w={s.max_weight_fraction:.3g}{warn}"
+        )
         if self.warnings:
             lines.append("Warnings:")
             lines.extend(f"  - {w}" for w in self.warnings)

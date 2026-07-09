@@ -1,26 +1,52 @@
 from __future__ import annotations
 from pathlib import Path
-import json, numpy as np, typer
+import json
+import numpy as np
+import typer
 from rich.console import Console
-from .io import load_config, model_from_config, load_hdf5_eventset, load_hdf5_injections
-from .likelihood import HyperLikelihood
+from .io import load_config, likelihood_from_config
 from .cards import write_likelihood_card
 from .examples import simulate_example
 
-app=typer.Typer(help="tinypop likelihood preflight tools")
-console=Console()
+app = typer.Typer(help="tinypop likelihood preflight tools")
+console = Console()
+
 
 @app.command()
-def check(config: Path, write_card: Path|None=typer.Option(None, "--write-card"), json_output: bool=typer.Option(False, "--json")):
-    cfg=load_config(config); data_file=cfg["data"]["file"]
-    events=load_hdf5_eventset(data_file); inj=load_hdf5_injections(data_file); model=model_from_config(cfg)
-    lc=cfg.get("likelihood",{})
-    like=HyperLikelihood(events, inj, model, lc.get("rate_mode","marginalized"), lc.get("observing_time",1.0), lc.get("rate_parameter","rate"))
-    params=cfg["params"]; logl=like.log_likelihood(params); diag=like.diagnostics(params)
-    verdict="invalid likelihood" if not np.isfinite(logl) else ("warnings present" if diag.warnings else "safe to sample")
-    if write_card: write_likelihood_card(write_card, like, params, diag)
+def check(
+    config: Path,
+    write_card: Path | None = typer.Option(None, "--write-card"),
+    json_output: bool = typer.Option(False, "--json"),
+):
+    cfg = load_config(config)
+    like = likelihood_from_config(cfg)
+    events = like.events
+    inj = like.injections
+    params = cfg["params"]
+    logl = like.log_likelihood(params)
+    diag = like.diagnostics(params)
+    verdict = (
+        "invalid likelihood"
+        if not np.isfinite(logl)
+        else ("warnings present" if diag.warnings else "safe to sample")
+    )
+    if write_card:
+        write_likelihood_card(write_card, like, params, diag)
     if json_output:
-        console.print(json.dumps({"log_likelihood":logl,"selection_beta":like.selection_beta(params),"verdict":verdict,"diagnostics":diag.to_dict()}, indent=2))
+        typer.echo(
+            json.dumps(
+                {
+                    "event_count": events.n_events,
+                    "detected_injections": inj.n_detected,
+                    "generated_injections": inj.n_generated,
+                    "log_likelihood": logl,
+                    "selection_beta": like.selection_beta(params),
+                    "verdict": verdict,
+                    "diagnostics": diag.to_dict(),
+                },
+                indent=2,
+            )
+        )
     else:
         console.print("tinypop check\n")
         console.print(f"Events: {events.n_events}")
@@ -31,7 +57,10 @@ def check(config: Path, write_card: Path|None=typer.Option(None, "--write-card")
         console.print(diag.to_text())
         console.print(f"Verdict: {verdict}")
 
+
 @app.command("simulate-example")
-def simulate_example_cmd(outfile: Path):
-    simulate_example(outfile)
-    console.print(f"wrote {outfile}")
+def simulate_example_cmd(outfile: Path, seed: int = typer.Option(123, "--seed")):
+    events, injections = simulate_example(outfile, seed=seed)
+    console.print(
+        f"wrote {outfile} with {events.n_events} events and {injections.n_detected}/{injections.n_generated} detected/generated injections"
+    )
