@@ -1,5 +1,8 @@
 data:
   file: examples/minimal_data.h5
+  format: auto
+metadata:
+  project: minimal-preflight
 model:
   factors:
     - type: powerlaw

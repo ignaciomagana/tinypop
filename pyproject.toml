@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tinypop"
-version = "0.1.0"
+version = "0.2.0"
 description = "Small reference likelihood engine for selection-corrected hierarchical inference"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,6 +20,9 @@ tinypop = "tinypop.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+tinypop = ["py.typed"]
 
 [tool.ruff]
 line-length = 100
