@@ -119,7 +119,7 @@ class HyperLikelihood:
         max_selection_weight_fraction: float = 0.2,
     ) -> DiagnosticsReport:
         evs = []
-        warnings = []
+        warnings: list[str] = []
         for e in self.events.events:
             lw = self._event_log_weights(e, params)
             ess = effective_sample_size_from_log_weights(lw)

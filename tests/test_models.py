@@ -13,7 +13,10 @@ from tinypop.models import (
 
 def integ(model, params, col="x", lo=0, hi=1):
     x = np.linspace(lo, hi, 40000)
-    return np.trapz(np.exp(model.log_prob({col: x}, params)), x)
+    trapezoid = getattr(np, "trapezoid", None)
+    if trapezoid is None:
+        trapezoid = np.trapz
+    return trapezoid(np.exp(model.log_prob({col: x}, params)), x)
 
 
 def test_normalized_models():

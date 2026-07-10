@@ -1,3 +1,4 @@
+import h5py
 import numpy as np
 import pytest
 from tinypop.data import Event, EventSet, InjectionSet
@@ -41,3 +42,25 @@ def test_hdf5_npz_roundtrip(tmp_path):
     assert InjectionSet.from_hdf5(h5).n_generated == 4
     assert EventSet.from_npz(npz).names == ["e"]
     assert InjectionSet.from_npz(npz).n_detected == 2
+
+
+def test_malformed_hdf5_and_npz_have_structural_errors(tmp_path):
+    hdf5_path = tmp_path / "bad.h5"
+    with h5py.File(hdf5_path, "w") as file:
+        file.create_group("events")
+        injections = file.create_group("injections")
+        injections.create_dataset("x", data=[1.0])
+    with pytest.raises(ValueError, match="log_draw_pdf"):
+        InjectionSet.from_hdf5(hdf5_path)
+
+    npz_path = tmp_path / "bad.npz"
+    np.savez(
+        npz_path,
+        event__event__x=np.array([1.0]),
+        inj__x=np.array([1.0]),
+        inj__n_generated=np.array(1),
+    )
+    with pytest.raises(ValueError, match="event event missing log_ref_prior"):
+        EventSet.from_npz(npz_path)
+    with pytest.raises(ValueError, match="inj__log_draw_pdf"):
+        InjectionSet.from_npz(npz_path)
