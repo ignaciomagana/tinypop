@@ -112,16 +112,24 @@ class EventSet:
 
     @classmethod
     def from_npz(cls, path: str) -> EventSet:
-        z = np.load(path, allow_pickle=False)
-        names = sorted({k.split("__", 2)[1] for k in z.files if k.startswith("event__")})
-        data: dict[str, dict[str, Any]] = {n: {"samples": {}} for n in names}
-        for key in z.files:
-            if key.startswith("event__"):
-                _, name, col = key.split("__", 2)
-                if col == "log_ref_prior":
-                    data[name]["log_ref_prior"] = z[key]
+        with np.load(path, allow_pickle=False) as archive:
+            event_keys = sorted(key for key in archive.files if key.startswith("event__"))
+            if not event_keys:
+                raise ValueError("NPZ file missing event__<name>__<column> arrays")
+            data: dict[str, dict[str, Any]] = {}
+            for key in event_keys:
+                parts = key.split("__", 2)
+                if len(parts) != 3 or not parts[1] or not parts[2]:
+                    raise ValueError(f"invalid NPZ event key {key!r}")
+                _, name, column = parts
+                event = data.setdefault(name, {"samples": {}})
+                if column == "log_ref_prior":
+                    event["log_ref_prior"] = archive[key]
                 else:
-                    data[name]["samples"][col] = z[key]
+                    event["samples"][column] = archive[key]
+            for name, event in data.items():
+                if "log_ref_prior" not in event:
+                    raise ValueError(f"event {name} missing log_ref_prior")
         return cls.from_arrays(data)
 
 
@@ -145,10 +153,15 @@ class InjectionSet:
             )
         if not self.samples:
             raise ValueError("InjectionSet requires at least one sample column")
-        bad = [f"{k}={len(v)}" for k, v in self.samples.items() if len(v) != len(self.log_draw_pdf)]
+        bad = [
+            f"{key}={len(value)}"
+            for key, value in self.samples.items()
+            if len(value) != len(self.log_draw_pdf)
+        ]
         if bad:
             raise ValueError(
-                f"injection column lengths must match log_draw_pdf length {len(self.log_draw_pdf)}; mismatches: {', '.join(bad)}"
+                "injection column lengths must match log_draw_pdf length "
+                f"{len(self.log_draw_pdf)}; mismatches: {', '.join(bad)}"
             )
 
     @property
@@ -177,19 +190,35 @@ class InjectionSet:
 
     @classmethod
     def from_hdf5(cls, path: str) -> InjectionSet:
-        with h5py.File(path, "r") as f:
-            if "injections" not in f:
+        with h5py.File(path, "r") as file:
+            if "injections" not in file:
                 raise ValueError("HDF5 file missing /injections group")
-            g = f["injections"]
-            samples = {k: np.asarray(g[k]) for k in sorted(g) if k != "log_draw_pdf"}
-            return cls(samples, np.asarray(g["log_draw_pdf"]), int(g.attrs["n_generated"]))
+            group = file["injections"]
+            if "log_draw_pdf" not in group:
+                raise ValueError("HDF5 /injections group missing log_draw_pdf")
+            if "n_generated" not in group.attrs:
+                raise ValueError("HDF5 /injections group missing n_generated attribute")
+            samples = {
+                key: np.asarray(group[key]) for key in sorted(group) if key != "log_draw_pdf"
+            }
+            return cls(
+                samples,
+                np.asarray(group["log_draw_pdf"]),
+                int(group.attrs["n_generated"]),
+            )
 
     @classmethod
     def from_npz(cls, path: str) -> InjectionSet:
-        z = np.load(path, allow_pickle=False)
-        samples = {
-            k[5:]: z[k]
-            for k in sorted(z.files)
-            if k.startswith("inj__") and k not in {"inj__log_draw_pdf", "inj__n_generated"}
-        }
-        return cls(samples, z["inj__log_draw_pdf"], int(np.asarray(z["inj__n_generated"]).item()))
+        with np.load(path, allow_pickle=False) as archive:
+            if "inj__log_draw_pdf" not in archive:
+                raise ValueError("NPZ file missing inj__log_draw_pdf")
+            if "inj__n_generated" not in archive:
+                raise ValueError("NPZ file missing inj__n_generated")
+            samples = {
+                key[5:]: archive[key]
+                for key in sorted(archive.files)
+                if key.startswith("inj__") and key not in {"inj__log_draw_pdf", "inj__n_generated"}
+            }
+            log_draw_pdf = archive["inj__log_draw_pdf"]
+            n_generated = int(np.asarray(archive["inj__n_generated"]).item())
+        return cls(samples, log_draw_pdf, n_generated)
