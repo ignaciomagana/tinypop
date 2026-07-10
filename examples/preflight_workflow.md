@@ -114,4 +114,6 @@ model support. They are not automated scientific decisions.
 ## Scope
 
 This workflow does not run a sampler, produce posterior plots, supply
-cosmology, adapt GW/LVK files, or validate a scientific model.
+cosmology, adapt GW/LVK files, or validate a scientific model. The optional JAX
+backend provides JIT and gradients for built-in models after preflight; it
+does not change those boundaries.

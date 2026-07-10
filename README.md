@@ -20,6 +20,11 @@ The default NumPy/SciPy backend and CLI stay lightweight:
 python -m pip install -e ".[dev]"
 ```
 
+JAX is an optional extra, never imported by the default package path:
+
+```bash
+python -m pip install -e ".[dev,jax]"
+```
 
 ## Core math
 
@@ -120,6 +125,29 @@ print(likelihood.diagnostics(params).to_text())
 Reusable preflight helpers live in `tinypop.config`, `tinypop.evaluate`,
 and `tinypop.io`.
 
+## Optional JAX backend
+
+The optional backend uses the same data objects and built-in population models
+without changing the default dependency path:
+
+```python
+import jax
+from tinypop.jax import JAXHyperLikelihood
+
+jax_likelihood = JAXHyperLikelihood.from_likelihood(likelihood)
+compiled_log_likelihood = jax.jit(jax_likelihood.log_likelihood)
+gradient = jax.grad(
+    lambda alpha: jax_likelihood.log_likelihood(
+        {**params, "alpha": alpha}
+    )
+)(params["alpha"])
+```
+
+It supports `Uniform`, `PowerLaw`, `Gaussian`, `TruncatedGaussian`,
+`RedshiftPowerLaw`, products, and mixtures. Custom NumPy
+`PopulationModel` callables remain NumPy-only and fail clearly if passed to
+the JAX evaluator. The CLI deliberately remains on the diagnostic-rich NumPy
+backend.
 
 ## Diagnostics
 

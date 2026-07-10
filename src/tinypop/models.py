@@ -11,11 +11,16 @@ class PopulationModel:
         required_columns: Sequence[str],
         name="custom",
         parameter_names: Sequence[str] | None = None,
+        backend_spec: tuple[str, tuple[str, ...]] | None = None,
     ):
         self._log_prob = log_prob
         self.required_columns = tuple(dict.fromkeys(required_columns))
         self.name = name
         self.parameter_names = tuple(parameter_names or ())
+        # Built-in factories populate this small, array-backend-neutral descriptor.
+        # Optional backends can evaluate the model without tracing NumPy callables;
+        # custom PopulationModel callables intentionally remain NumPy-only.
+        self.backend_spec = backend_spec
 
     def log_prob(self, theta, params):
         n = len(next(iter(theta.values()))) if theta else 0
@@ -75,7 +80,11 @@ def Uniform(column, minimum_param, maximum_param, name=None):
         return np.where((x >= lo) & (x <= hi), -np.log(hi - lo), -np.inf)
 
     return PopulationModel(
-        lp, [column], name or f"uniform_{column}", [minimum_param, maximum_param]
+        lp,
+        [column],
+        name or f"uniform_{column}",
+        [minimum_param, maximum_param],
+        ("uniform", (column, minimum_param, maximum_param)),
     )
 
 
@@ -97,7 +106,11 @@ def PowerLaw(column, alpha_param, minimum_param, maximum_param, name=None):
         return np.where((x >= lo) & (x <= hi), logc - a * np.log(x), -np.inf)
 
     return PopulationModel(
-        lp, [column], name or f"powerlaw_{column}", [alpha_param, minimum_param, maximum_param]
+        lp,
+        [column],
+        name or f"powerlaw_{column}",
+        [alpha_param, minimum_param, maximum_param],
+        ("powerlaw", (column, alpha_param, minimum_param, maximum_param)),
     )
 
 
@@ -110,7 +123,13 @@ def Gaussian(column, mu_param, sigma_param, name=None):
             return np.full_like(x, -np.inf, dtype=float)
         return -0.5 * ((x - mu) / sig) ** 2 - np.log(sig) - 0.5 * np.log(2 * np.pi)
 
-    return PopulationModel(lp, [column], name or f"gaussian_{column}", [mu_param, sigma_param])
+    return PopulationModel(
+        lp,
+        [column],
+        name or f"gaussian_{column}",
+        [mu_param, sigma_param],
+        ("gaussian", (column, mu_param, sigma_param)),
+    )
 
 
 def TruncatedGaussian(column, mu_param, sigma_param, minimum_param, maximum_param, name=None):
@@ -133,6 +152,10 @@ def TruncatedGaussian(column, mu_param, sigma_param, minimum_param, maximum_para
         [column],
         name or f"truncgaussian_{column}",
         [mu_param, sigma_param, minimum_param, maximum_param],
+        (
+            "truncated_gaussian",
+            (column, mu_param, sigma_param, minimum_param, maximum_param),
+        ),
     )
 
 
@@ -183,4 +206,10 @@ def RedshiftPowerLaw(column="z", kappa_param="kappa", zmax_param="zmax"):
             return np.full_like(z, -np.inf)
         return np.where((z >= 0) & (z <= zmax), k * np.log1p(z) - np.log(norm), -np.inf)
 
-    return PopulationModel(lp, [column], f"redshift_powerlaw_{column}", [kappa_param, zmax_param])
+    return PopulationModel(
+        lp,
+        [column],
+        f"redshift_powerlaw_{column}",
+        [kappa_param, zmax_param],
+        ("redshift_powerlaw", (column, kappa_param, zmax_param)),
+    )
