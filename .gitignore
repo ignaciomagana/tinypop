@@ -9,3 +9,5 @@ dist/
 .coverage
 htmlcov/
 .venv/
+examples/minimal_data.h5
+examples/minimal_data.npz

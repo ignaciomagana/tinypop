@@ -1,31 +1,43 @@
 # tinypop
 
-tinypop is a tiny, auditable Python package for selection-corrected hierarchical population inference from posterior samples and detected injections. It aims to be a readable reference implementation with explicit diagnostics and controlled failure modes.
+tinypop is a tiny, auditable likelihood engine for selection-corrected
+hierarchical population inference from posterior samples and detected
+injections. Its main job is preflight: determine whether a hyperlikelihood is
+sane enough to sample and expose obviously unreliable parameter regions.
 
 ## What it is not
 
-It is not a full production inference pipeline, not GW-specific in v0, not a sampler, and not a cosmology package. The `RedshiftPowerLaw` factor is a toy normalized density proportional to `(1 + z)^kappa` on `[0, zmax]`, not a `dVc/dz` model.
+tinypop is not a sampler, a full production inference pipeline, a
+gravitational-wave-specific package, a plotting package, or a cosmology
+library. The `RedshiftPowerLaw` factor is a toy normalized density
+proportional to `(1 + z)^kappa` on `[0, zmax]`, not a `dVc/dz` model.
 
 ## Install
+
+The default NumPy/SciPy backend and CLI stay lightweight:
 
 ```bash
 python -m pip install -e ".[dev]"
 ```
 
-Runtime dependencies are light: NumPy, SciPy, h5py, PyYAML, Typer, and Rich. v0 uses NumPy/SciPy, not JAX, while keeping array kernels backend-light enough for a later JAX backend.
 
 ## Core math
 
-For event posterior samples `theta_is` drawn under reference prior `pi_ref(theta)`, tinypop computes
+For event posterior samples `theta_is` drawn under reference prior
+`pi_ref(theta)`, tinypop computes
 
 ```text
-log L_i(Lambda) = logmeanexp_s[log p_pop(theta_is | Lambda) - log pi_ref(theta_is)]
+log L_i(Lambda) = logmeanexp_s[
+    log p_pop(theta_is | Lambda) - log pi_ref(theta_is)
+]
 ```
 
 For detected injections,
 
 ```text
-log beta(Lambda) = logsumexp_j[log p_pop(theta_j | Lambda) - log p_draw(theta_j)] - log N_generated
+log beta(Lambda) = logsumexp_j[
+    log p_pop(theta_j | Lambda) - log p_draw(theta_j)
+] - log N_generated
 ```
 
 The rate-marginalized shape likelihood is
@@ -37,12 +49,46 @@ log L(Lambda) = sum_i log L_i(Lambda) - N_obs log beta(Lambda)
 The explicit-rate likelihood is
 
 ```text
-log L(R, Lambda) = N_obs log R + sum_i log L_i(Lambda) - R T beta(Lambda)
+log L(R, Lambda) =
+    N_obs log R + sum_i log L_i(Lambda) - R T beta(Lambda)
 ```
 
 Constants independent of hyperparameters are omitted.
 
-## Python quickstart
+## Likelihood preflight workflow
+
+Generate the data file referenced by the included config, then inspect,
+validate, evaluate, and scan it:
+
+```bash
+tinypop simulate-example examples/minimal_data.h5 --seed 7
+tinypop inspect-data examples/minimal_data.h5
+tinypop validate-config examples/config_minimal.yaml
+tinypop check examples/config_minimal.yaml \
+  --write-card /tmp/tinypop.card.yaml
+tinypop scan examples/config_minimal.yaml \
+  --param alpha --min 0 --max 5 --n 51 \
+  --out /tmp/alpha_scan.csv
+tinypop grid examples/config_minimal.yaml \
+  --vary alpha=0,1,2 --vary kappa=-2,0,2 \
+  --out /tmp/grid.csv
+```
+
+Use `--json` with `inspect-data`, `validate-config`, `check`, `scan`,
+or `grid` for machine-readable output. Scan/grid CSVs contain every
+parameter value, the likelihood and selection estimate, verdict, warnings,
+selection ESS/relative error, and worst event ESS fraction. Grids above 10,000
+points require `--force`.
+
+A finite point with diagnostics warnings exits successfully by default and is
+reported as `warnings present`. Use `check --fail-on-warnings` in strict
+automation. Invalid likelihoods and inconsistent configs/data exit nonzero
+with path-specific messages.
+
+See [examples/preflight_workflow.md](examples/preflight_workflow.md) for
+interpretation guidance.
+
+## Python API
 
 ```python
 from tinypop.examples import simulate_example
@@ -50,24 +96,38 @@ from tinypop.likelihood import HyperLikelihood
 from tinypop.models import PowerLaw, RedshiftPowerLaw
 
 events, injections = simulate_example()
-model = PowerLaw("m1", "alpha", "mmin", "mmax") * PowerLaw("q", "beta", "qmin", "qmax") * RedshiftPowerLaw()
-params = {"alpha": 2, "mmin": 5, "mmax": 80, "beta": 0, "qmin": 0.1, "qmax": 1, "kappa": 2, "zmax": 1}
-like = HyperLikelihood(events, injections, model)
-print(like.log_likelihood(params))
-print(like.diagnostics(params).to_text())
+model = (
+    PowerLaw("m1", "alpha", "mmin", "mmax")
+    * PowerLaw("q", "beta", "qmin", "qmax")
+    * RedshiftPowerLaw()
+)
+params = {
+    "alpha": 2.0,
+    "mmin": 5.0,
+    "mmax": 80.0,
+    "beta": 0.0,
+    "qmin": 0.1,
+    "qmax": 1.0,
+    "kappa": 2.0,
+    "zmax": 1.0,
+}
+
+likelihood = HyperLikelihood(events, injections, model)
+print(likelihood.log_likelihood(params))
+print(likelihood.diagnostics(params).to_text())
 ```
 
-## CLI quickstart
+Reusable preflight helpers live in `tinypop.config`, `tinypop.evaluate`,
+and `tinypop.io`.
 
-```bash
-tinypop simulate-example /tmp/tinypop_example.h5
-tinypop check /tmp/tinypop_config.yaml --write-card /tmp/tinypop.card.yaml
-tinypop check /tmp/tinypop_config.yaml --json
-```
 
 ## Diagnostics
 
-Diagnostics report finite-weight fractions, effective sample sizes, maximum normalized weight fractions, and selection relative Monte Carlo error. Warnings flag low event ESS, dominant samples/injections, nonfinite weights, high selection MC error, and invalid beta estimates. A finite likelihood with no warnings is reported as `safe to sample`; finite likelihood with warnings is `warnings present`; nonfinite likelihood is `invalid likelihood`.
+Diagnostics report finite-weight fractions, effective sample sizes, maximum
+normalized weight fractions, and selection relative Monte Carlo error.
+Warnings identify low event/selection ESS, dominant samples or injections,
+nonfinite weights, high selection Monte Carlo error, and invalid beta
+estimates. These are numerical preflight checks, not scientific validation.
 
 ## File formats
 
@@ -91,14 +151,19 @@ inj__log_draw_pdf
 inj__n_generated
 ```
 
+Set `data.format` to `auto`, `hdf5`, or `npz`. Auto mode recognizes
+`.h5`, `.hdf5`, and `.npz` and rejects ambiguous extensions.
+
 ## Likelihood cards
 
-`tinypop check --write-card card.yaml` writes a YAML card with schema version, package version, data summary, model columns/parameters, rate-mode settings, optional evaluated parameters, diagnostics, and optional extra metadata. Cards are intended as lightweight provenance records.
+`tinypop check --write-card card.yaml` writes a deterministic schema-0.2
+YAML card containing package version, data/model/rate provenance, evaluated
+parameters, likelihood and selection values, diagnostics, config metadata, and
+optional repeated `--extra-card-metadata KEY=VALUE` entries.
 
-## Roadmap
+## Intentional boundaries
 
-- External posterior/injection format adapters.
-- More population factors and richer config validation.
-- Sampler examples.
-- Optional JAX backend without making JAX required.
-- Mixture config support is present but intentionally simple; richer nested schemas may be added later.
+There is no MCMC or nested sampling, no posterior plotting, no cosmology, no
+GW-specific adapter, and no claim of real-science validation. Future work can
+add narrow format adapters and additional auditable population factors without
+turning tinypop into a framework.
